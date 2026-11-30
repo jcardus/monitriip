@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { Alert, Linking } from "react-native";
+import { appLog } from "./app-log";
 import { clientHeaders } from "./client-headers";
 import type { Vehicle } from "./vehicle-api";
 
@@ -140,9 +141,24 @@ export async function flushGpsQueue() {
 
   let sentCount = 0;
   for (const sample of pending) {
-    const response = await fetch(buildTraccarUrl(sample), { method: "GET", headers: clientHeaders() });
+    let response: Response;
+    try {
+      response = await fetch(buildTraccarUrl(sample), { method: "GET", headers: clientHeaders() });
+    } catch (error) {
+      appLog("gpsQueueSendError", {
+        uniqueId: sample.uniqueId,
+        pending: pending.length - sentCount,
+        error: String(error)
+      });
+      throw error;
+    }
 
     if (!response.ok) {
+      appLog("gpsQueueSendFailed", {
+        uniqueId: sample.uniqueId,
+        pending: pending.length - sentCount,
+        status: response.status
+      });
       const remaining = pending.slice(sentCount);
       await AsyncStorage.setItem(GPS_QUEUE_KEY, JSON.stringify(remaining));
       throw new Error(`Envio Traccar falhou com ${response.status}`);
@@ -188,6 +204,7 @@ export async function sendTripStartPosition(vehicle: Vehicle, tripId: string) {
   try {
     location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
   } catch (error) {
+    appLog("startPositionNoFix", { vehicleId: vehicle.id, uniqueId, error: String(error) });
     throw new Error("Não foi possível obter a localização do telefone. Verifique o GPS e tente novamente.");
   }
 
@@ -205,7 +222,29 @@ export async function sendTripStartPosition(vehicle: Vehicle, tripId: string) {
     location
   );
 
-  const response = await fetch(buildTraccarUrl(sample), { method: "GET", headers: clientHeaders() });
+  const url = buildTraccarUrl(sample);
+  const sentAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "GET", headers: clientHeaders() });
+  } catch (error) {
+    appLog("startPositionSendError", { vehicleId: vehicle.id, uniqueId, url, error: String(error) });
+    throw error;
+  }
+  const responseBody = await response
+    .clone()
+    .text()
+    .catch(() => "");
+  appLog("startPositionSent", {
+    vehicleId: vehicle.id,
+    uniqueId,
+    url,
+    status: response.status,
+    responseBody: responseBody.slice(0, 200),
+    ms: Date.now() - sentAt,
+    fixAgeMs: sentAt - location.timestamp,
+    accuracy: location.coords.accuracy
+  });
   if (!response.ok) {
     throw new Error(`Envio da posição inicial falhou com ${response.status}. Tente novamente.`);
   }
