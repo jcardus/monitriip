@@ -1,5 +1,6 @@
 import { fetch } from "expo/fetch";
 import { fetchAuthSession, fetchUserAttributes, getCurrentUser } from "aws-amplify/auth";
+import { appLog } from "./app-log";
 import { clientHeaders } from "./client-headers";
 import { cleanCpf, isValidCpf, readLoggedInDriverCpf } from "./cpf";
 import { readTripErrorMessage } from "./trip-error";
@@ -100,17 +101,36 @@ export async function waitForVehiclePosition(
   timeoutMs = 30000,
   intervalMs = 3000
 ) {
-  const deadline = Date.now() + timeoutMs;
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
   let latest: Vehicle | undefined;
+  let polls = 0;
   while (true) {
     const vehicles = await getVehicles();
+    polls += 1;
     latest = vehicles.find((item) => String(item.id) === String(vehicleId));
     if (hasPosition(latest) && (latest?.positionId ?? 0) !== (previousPositionId ?? 0)) {
+      appLog("waitPositionFound", {
+        vehicleId,
+        previousPositionId,
+        positionId: latest?.positionId,
+        polls,
+        ms: Date.now() - startedAt
+      });
       return true;
     }
     if (Date.now() + intervalMs > deadline) break;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+  appLog("waitPositionTimeout", {
+    vehicleId,
+    previousPositionId,
+    found: Boolean(latest),
+    positionId: latest?.positionId,
+    hasPosition: hasPosition(latest),
+    polls,
+    ms: Date.now() - startedAt
+  });
   if (hasPosition(latest)) {
     return false;
   }
