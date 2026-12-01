@@ -30,7 +30,7 @@ type GpsSample = {
   uniqueId: string;
   deviceLabel: string;
   source: "phone-location";
-  isBackgroundLocation: boolean;
+  bgLoc: boolean;
   capturedAt: string;
   latitude: number;
   longitude: number;
@@ -86,7 +86,7 @@ async function appendGpsSamples(samples: GpsSample[]) {
 function locationToGpsSample(
   trip: TrackingTrip,
   location: Location.LocationObject,
-  isBackgroundLocation = false
+  bgLoc = false
 ): GpsSample {
   return {
     id: `${trip.id}-${location.timestamp}`,
@@ -94,7 +94,7 @@ function locationToGpsSample(
     uniqueId: trip.uniqueId,
     deviceLabel: trip.vehicleName,
     source: "phone-location",
-    isBackgroundLocation,
+    bgLoc,
     capturedAt: new Date(location.timestamp).toISOString(),
     latitude: location.coords.latitude,
     longitude: location.coords.longitude,
@@ -132,7 +132,7 @@ export function buildTraccarUrl(sample: GpsSample) {
   url.searchParams.set("tripId", sample.tripId);
   url.searchParams.set("deviceLabel", sample.deviceLabel);
   url.searchParams.set("source", sample.source);
-  url.searchParams.set("isBackgroundLocation", String(sample.isBackgroundLocation));
+  url.searchParams.set("bgLoc", String(sample.bgLoc));
   // Phone GPS can jump continents after tests / bad fixes. Traccar filter.maxSpeed
   // would then reject every later real position forever (last never updates).
   // OsmAnd maps this query param onto the position attribute that FilterHandler skips.
