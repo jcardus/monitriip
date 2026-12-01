@@ -30,6 +30,7 @@ type GpsSample = {
   uniqueId: string;
   deviceLabel: string;
   source: "phone-location";
+  isBackgroundLocation: boolean;
   capturedAt: string;
   latitude: number;
   longitude: number;
@@ -54,7 +55,7 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   }
 
   const { locations } = data as LocationTaskData;
-  const samples = locations.map((location) => locationToGpsSample(trip, location));
+  const samples = locations.map((location) => locationToGpsSample(trip, location, true));
 
   await appendGpsSamples(samples);
   await flushGpsQueue();
@@ -82,13 +83,18 @@ async function appendGpsSamples(samples: GpsSample[]) {
   await AsyncStorage.setItem(GPS_QUEUE_KEY, JSON.stringify([...queue, ...samples]));
 }
 
-function locationToGpsSample(trip: TrackingTrip, location: Location.LocationObject): GpsSample {
+function locationToGpsSample(
+  trip: TrackingTrip,
+  location: Location.LocationObject,
+  isBackgroundLocation = false
+): GpsSample {
   return {
     id: `${trip.id}-${location.timestamp}`,
     tripId: trip.id,
     uniqueId: trip.uniqueId,
     deviceLabel: trip.vehicleName,
     source: "phone-location",
+    isBackgroundLocation,
     capturedAt: new Date(location.timestamp).toISOString(),
     latitude: location.coords.latitude,
     longitude: location.coords.longitude,
@@ -126,6 +132,7 @@ export function buildTraccarUrl(sample: GpsSample) {
   url.searchParams.set("tripId", sample.tripId);
   url.searchParams.set("deviceLabel", sample.deviceLabel);
   url.searchParams.set("source", sample.source);
+  url.searchParams.set("isBackgroundLocation", String(sample.isBackgroundLocation));
   // Phone GPS can jump continents after tests / bad fixes. Traccar filter.maxSpeed
   // would then reject every later real position forever (last never updates).
   // OsmAnd maps this query param onto the position attribute that FilterHandler skips.
@@ -283,16 +290,6 @@ export async function startVehicleLocationTracking(
   };
 
   await AsyncStorage.setItem(TRIP_KEY, JSON.stringify(trip));
-
-  try {
-    const currentPosition = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.High
-    });
-    await appendGpsSamples([locationToGpsSample(trip, currentPosition)]);
-    await flushGpsQueue();
-  } catch (error) {
-    // Keep the trip active; the queued point or next background update can be sent later.
-  }
 
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.High,
